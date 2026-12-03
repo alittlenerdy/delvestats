@@ -11,6 +11,7 @@ vi.mock("@/lib/env", () => ({
 }));
 
 const mockInsertUsageRecords = vi.fn();
+const mockInsertIgnoreDuplicates = vi.fn();
 const mockLogPoll = vi.fn();
 const mockGetSpendByPeriod = vi.fn().mockResolvedValue(0);
 const mockGetEnabledAlertRules = vi.fn().mockResolvedValue([]);
@@ -19,6 +20,8 @@ const mockSeedAlertRulesFromEnv = vi.fn();
 
 vi.mock("@/db/queries", () => ({
   insertUsageRecords: (...args: unknown[]) => mockInsertUsageRecords(...args),
+  // The route inserts through this since the backfill work; the old mock left it undefined.
+  insertUsageRecordsIgnoreDuplicates: (...args: unknown[]) => mockInsertIgnoreDuplicates(...args),
   logPoll: (...args: unknown[]) => mockLogPoll(...args),
   getSpendByPeriod: (...args: unknown[]) => mockGetSpendByPeriod(...args),
   getEnabledAlertRules: (...args: unknown[]) => mockGetEnabledAlertRules(...args),
@@ -28,6 +31,10 @@ vi.mock("@/db/queries", () => ({
 
 vi.mock("@/db/client", () => ({
   db: {},
+}));
+
+vi.mock("@/db/ensure-indexes", () => ({
+  ensureIndexes: vi.fn().mockResolvedValue(undefined),
 }));
 
 const mockProvider = {
@@ -80,7 +87,9 @@ describe("cron poll endpoint", () => {
     expect(body.results[0].provider).toBe("anthropic");
     expect(body.results[0].status).toBe("ok");
 
-    expect(mockInsertUsageRecords).toHaveBeenCalled();
+    expect(mockInsertIgnoreDuplicates).toHaveBeenCalledTimes(1);
+    expect(mockInsertIgnoreDuplicates.mock.calls[0][1]).toHaveLength(1);
+    expect(mockLogPoll).toHaveBeenCalledWith(expect.anything(), "anthropic", "ok");
     expect(mockLogPoll).toHaveBeenCalledWith(expect.anything(), "anthropic", "ok");
   });
 });

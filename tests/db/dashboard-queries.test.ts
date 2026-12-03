@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { drizzle } from "drizzle-orm/libsql";
 import { createClient } from "@libsql/client";
 import * as schema from "@/db/schema";
@@ -58,7 +58,14 @@ describe("dashboard queries", () => {
   });
 
   describe("getKpiSpend", () => {
+    // "month" is the calendar month to date (UTC) and "week" the last 7 days, so month >= week only from about the
+    // 8th. Pin the clock instead of using the real date (this failed every month on days 1 to 7). Only Date is
+    // faked, so libsql's own timers run normally.
+    afterEach(() => vi.useRealTimers());
+
     it("returns today, week, and month totals", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-03-15T12:00:00Z"));
       const now = new Date();
       const todayStr = now.toISOString().split("T")[0];
       const todayStart = `${todayStr}T00:00:00.000Z`;
@@ -77,6 +84,19 @@ describe("dashboard queries", () => {
       expect(kpi.today).toBeCloseTo(5.0);
       expect(kpi.week).toBeCloseTo(22.0); // 5 + 10 + 7
       expect(kpi.month).toBeGreaterThanOrEqual(22.0); // at least week's worth
+    });
+
+    it("early in a month, the week reaches back into last month but the month does not", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-03T03:00:00Z"));
+      await insertRecord({ costUsd: 5.0, periodStart: "2026-12-03T00:00:00.000Z", periodEnd: "2026-12-03T01:00:00.000Z" });
+      await insertRecord({ costUsd: 7.0, periodStart: "2026-12-01T03:00:00.000Z", periodEnd: "2026-12-01T04:00:00.000Z" });
+      await insertRecord({ costUsd: 10.0, periodStart: "2026-11-30T03:00:00.000Z", periodEnd: "2026-11-30T04:00:00.000Z" });
+
+      const kpi = await getKpiSpend(testDb);
+      expect(kpi.today).toBeCloseTo(5.0);
+      expect(kpi.week).toBeCloseTo(22.0);
+      expect(kpi.month).toBeCloseTo(12.0); // November 30 is last month
     });
   });
 
