@@ -62,17 +62,17 @@ describe("anthropic provider", () => {
   });
 
   it("handles API errors gracefully", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      statusText: "Unauthorized",
-    });
+    // A real Response: since c031b0b the provider reads the error body into the message.
+    // Both report calls (usage and cost run in parallel) get the error; a fresh Response each, since a body reads once.
+    mockFetch.mockImplementation(async () =>
+      new Response('{"error":"invalid x-api-key"}', { status: 401, statusText: "Unauthorized" })
+    );
 
     const start = new Date("2026-03-10T00:00:00Z");
     const end = new Date("2026-03-10T01:00:00Z");
 
     await expect(anthropicProvider.fetchUsage(start, end)).rejects.toThrow(
-      "Anthropic API error: 401 Unauthorized"
+      'Anthropic API error: 401 Unauthorized — {"error":"invalid x-api-key"}'
     );
   });
 });
